@@ -203,3 +203,322 @@ if(document.readyState === 'loading'){
 } else {
   window.autoFillSiblingLink();
 }
+
+// A choice only changes the active chips, counts, and input hints of its group.
+// Adding/removing choices or switching modes still uses the full renderer.
+function refreshForgeChoice(group, selection) {
+  const section=group.closest('.section');
+  const selected=Array.isArray(selection)?selection:[selection];
+  for (const chip of section.querySelectorAll('.chip[data-value]')) {
+    chip.classList.toggle('active',selected.includes(chip.dataset.value));
+  }
+  const max=group.dataset.max;
+  const counter=max && section.querySelector('.section-sub span');
+  if (counter) counter.textContent='('+selected.length+'/'+max+')';
+  window.forgeCount?.(section);
+}
+
+// Shared storage and Gist logic. Only tool settings belong to a snapshot.
+const forgeKeys = new Set(window.FORGE_TOOLS.flatMap(({id})=>['forge_'+id,'forge_'+id+'_custom']));
+const forgeFields = {"magic_circle":["structure","multiLayout","centerShape","runeType","decorations","customDecoration","element","purpose","visualStyle","primaryColor","secondaryColors","background","moods"],
+  "sigil":["baseMotifs","customMotif","subMotifs","customSubMotif","style","moods","primaryColor","secondaryColors","background","extras","element","rank","themes","faction"],
+  "weapon":["mode","weaponType","customWeaponType","motifs","customMotif","subMotifs","customSubMotif","style","handle","blade","gemstone","moods","primaryColor","secondaryColors","background","extras","element","rank","purpose","aura","themes","faction"],
+  "tome":["mode","tomeType","customTomeType","motifs","customMotif","subMotifs","customSubMotif","style","cover","clasp","gemstone","moods","primaryColor","secondaryColors","background","extras","element","rank","purpose","aura","themes","faction"],
+  "relic":["mode","relicType","customRelicType","motifs","customMotif","subMotifs","customSubMotif","style","metalwork","ornament","gemstone","moods","primaryColor","secondaryColors","background","extras","element","rank","purpose","aura","themes","faction"],
+  "banner":["mode","bannerShape","customBannerShape","motifs","customMotif","subMotifs","customSubMotif","style","fabric","edge","gemstone","moods","primaryColor","secondaryColors","background","extras","element","rank","purpose","aura","themes","faction","drape"],
+  "architecture":["mode","buildingType","customBuildingType","motifs","customMotif","subMotifs","customSubMotif","style","material","spireType","gemstone","moods","primaryColor","secondaryColors","background","extras","element","rank","purpose","aura","themes","faction","scale"],
+  "potion":["mode","potionType","customPotionType","motifs","customMotif","subMotifs","customSubMotif","style","vesselShape","liquidState","stopper","moods","primaryColor","secondaryColors","background","extras","element","rank","purpose","aura","themes","faction","bubbleEffect"],
+  "creature":["mode","creatureType","customCreatureType","motifs","customMotif","subMotifs","customSubMotif","style","bodyForm","specialFeature","coating","moods","primaryColor","secondaryColors","background","extras","element","rank","purpose","aura","themes","faction","pose"],
+  "tarot":["mode","arcanaType","customArcanaType","motifs","customMotif","subMotifs","customSubMotif","style","cardFrame","centralFigure","sacredGeometry","moods","primaryColor","secondaryColors","background","extras","element","rank","purpose","aura","themes","faction","cardOrientation","cardSpread"],
+  "map":["mode","mapType","customMapType","motifs","customMotif","subMotifs","customSubMotif","style","terrain","mainLandmark","livingElements","moods","primaryColor","secondaryColors","background","extras","element","rank","purpose","aura","themes","faction","viewpoint","mapLayout"]};
+let forgeSyncBusy = false;
+let forgeSaveFailed = false;
+
+function forgeConnection() {
+  try {
+    return {token:localStorage.getItem(K.token)||'',id:localStorage.getItem(K.gistId)||''};
+  } catch {
+    return {token:'',id:'',unavailable:true};
+  }
+}
+
+// Roll back just the keys that were changed, including a partially saved pair.
+function writeForgeValues(values) {
+  const changed=[];
+  try {
+    for (const [key,value] of Object.entries(values)) {
+      const previous=localStorage.getItem(key);
+      if (previous===value) continue;
+      localStorage.setItem(key,value);
+      changed.push([key,previous]);
+    }
+  } catch (error) {
+    let incomplete=false;
+    for (const [key,previous] of changed.reverse()) {
+      try {
+        if (previous===null) localStorage.removeItem(key);
+        else localStorage.setItem(key,previous);
+      } catch { incomplete=true; }
+    }
+    if (incomplete) throw new Error('이전 설정을 일부 복구하지 못했습니다. 기기 저장소를 확인하세요.');
+    throw error;
+  }
+}
+
+function saveForgeSettings(values) {
+  try {
+    writeForgeValues(values);
+    if (forgeSaveFailed) showToast('다시 저장할 수 있어요. 현재 설정을 저장했습니다.');
+    forgeSaveFailed=false;
+    return true;
+  } catch {
+    if (!forgeSaveFailed) showToast('저장 실패 · 브라우저 저장 권한과 남은 용량을 확인하세요.');
+    forgeSaveFailed=true;
+    return false;
+  }
+}
+
+function collectAllForgeData() {
+  const data={};
+  for (const key of forgeKeys) {
+    const value=localStorage.getItem(key);
+    if (value!==null) data[key]=value;
+  }
+  return data;
+}
+
+function isForgeRecord(obj) {
+  return obj!==null && typeof obj==='object' && !Array.isArray(obj);
+}
+
+function checkForgeRecord(key,raw) {
+  if (typeof raw!=='string') throw Error('설정 형식이 올바르지 않습니다.');
+  const obj=JSON.parse(raw);
+  const custom=key.endsWith('_custom');
+  const id=key.slice(6,custom?-7:undefined);
+  const fields=forgeFields[id];
+  const fail=()=>{throw Error(id+' 설정이 비어 있거나 손상되었습니다.');};
+  if (!fields || !isForgeRecord(obj) || !Object.keys(obj).length) fail();
+  for (const [name,val] of Object.entries(obj)) {
+    if (!fields.includes(name)) fail();
+    if (!custom && (name.startsWith('custom') || name==='primaryColor')) {
+      if (typeof val!=='string' || (name==='primaryColor' && !/^#[0-9a-f]{6}$/i.test(val))) fail();
+    } else if (Array.isArray(val)) {
+      if (val.some(item=>typeof item!=='string')) fail();
+      if (name==='secondaryColors' && (val.length>2 || val.some(c=>!/^#[0-9a-f]{6}$/i.test(c)))) fail();
+    } else {
+      // Version 11 migrated these single selections to arrays.
+      const legacy=id==='sigil'?['style','background','element','rank','faction']:
+        id==='magic_circle'?['structure','multiLayout','centerShape','runeType','element','purpose','visualStyle','background']:[];
+      if (custom || !legacy.includes(name) || (val!==null && typeof val!=='string')) fail();
+    }
+  }
+  return obj;
+}
+
+function checkedForgeData(data) {
+  if (!isForgeRecord(data)) throw Error('백업 데이터가 없습니다.');
+  const result={};
+  for (const [key,value] of Object.entries(data)) {
+    // Older snapshots may contain the Gist ID of a different device.
+    if (key===K.gistId || key===K.token) continue;
+    if (!forgeKeys.has(key)) throw Error('지원하지 않는 도구가 포함된 백업입니다.');
+    checkForgeRecord(key,value);
+    result[key]=value;
+  }
+  if (!Object.keys(result).some(k=>!k.endsWith('_custom'))) throw Error('저장할 도구 설정이 없습니다.');
+  return result;
+}
+
+function restoreAllForgeData(data,connection={}) {
+  const next=checkedForgeData(data);
+  // Restore only keys present in the selected version. Retain newer tools on this device.
+  writeForgeValues({...next,...connection});
+  forgeSaveFailed=false;
+  return Object.keys(next).length;
+}
+
+function detectDevice() {
+  const ua=navigator.userAgent;
+  return /iPad|iPhone|iPod/.test(ua)?'iOS':/Android/.test(ua)?'Android':
+    /Win/.test(ua)?'Windows':/Mac/.test(ua)?'Mac':/Linux/.test(ua)?'Linux':'Web';
+}
+
+async function forgeRequest(id,token,method='GET',body) {
+  const response=await fetch('https://api.github.com/gists'+(id?'/'+encodeURIComponent(id):''),{
+    method,headers:{Authorization:'token '+token,Accept:'application/vnd.github.v3+json','Content-Type':'application/json'},
+    body:body?JSON.stringify(body):undefined,cache:'no-store'
+  });
+  if (!response.ok) throw Error('GitHub 요청 실패 ('+response.status+')');
+  return response.json();
+}
+
+async function readForgeSlots(id,token) {
+  const gist=await forgeRequest(id,token);
+  const file=gist.files?.[GIST_FILE_NAME];
+  if (!file?.content || file.truncated || gist.truncated) throw Error('기존 백업을 온전히 읽을 수 없습니다.');
+  const parsed=JSON.parse(file.content);
+  if (parsed.version!==1 || !Array.isArray(parsed.slots) || !parsed.slots.length ||
+      parsed.slots.some(s=>!isForgeRecord(s) || !isForgeRecord(s.data))) {
+    throw Error('기존 백업 형식을 확인할 수 없습니다.');
+  }
+  return parsed.slots;
+}
+
+async function syncForge(upload) {
+  if (forgeSyncBusy) return;
+  const token=document.getElementById('gist-token').value.trim();
+  const id=document.getElementById('gist-id').value.trim();
+  if (!token || (!upload && !id)) return setGistStatus('토큰과 Gist ID를 확인하세요.','err');
+  if (id && !/^[a-z0-9_-]+$/i.test(id)) return setGistStatus('Gist ID만 입력하세요.','err');
+  const controls=document.querySelectorAll('#gist-modal input,#gist-modal button:not(.modal-btn-cancel)');
+  forgeSyncBusy=true;
+  controls.forEach(c=>c.disabled=true);
+  setGistStatus(upload?'백업 확인 중…':'버전 목록 확인 중…','loading');
+  try {
+    const slots=id?await readForgeSlots(id,token):[];
+    if (!document.getElementById('gist-modal').classList.contains('show')) return;
+    if (!upload) {
+      setGistStatus('','');
+      showSlotPicker(slots,{[K.token]:token,[K.gistId]:id});
+      return;
+    }
+    if (forgeSaveFailed) throw Error('기기에 저장하지 못한 설정이 있습니다.');
+    const data=checkedForgeData(collectAllForgeData());
+    const keyCount=Object.keys(data).length;
+    // Do not turn a read or decode failure into an overwrite.
+    for (const slot of slots) {
+      if (Object.keys(slot.data).some(k=>k!==K.gistId && k!==K.token)) checkedForgeData(slot.data);
+    }
+    const latest={savedAt:new Date().toISOString(),device:detectDevice(),keyCount,data};
+    const history=slots.slice(0,4).map(slot=>{
+      const clean={...slot.data};
+      delete clean[K.token];
+      delete clean[K.gistId];
+      return {...slot,data:clean,keyCount:Object.keys(clean).length};
+    });
+    const result=await forgeRequest(id,token,id?'PATCH':'POST',{
+      description:GIST_DESCRIPTION,public:false,
+      files:{[GIST_FILE_NAME]:{content:JSON.stringify({version:1,slots:[latest,...history]})}}
+    });
+    const savedId=result.id || id;
+    if (!savedId) throw Error('Gist ID를 확인할 수 없습니다.');
+    document.getElementById('gist-id').value=savedId;
+    try {writeForgeValues({[K.token]:token,[K.gistId]:savedId});}
+    catch {setSyncDot('err');return setGistStatus('업로드 완료 · 기기에 연결 정보를 저장하지 못했습니다. ID를 복사하세요.','err');}
+    setGistStatus('업로드 완료 · '+keyCount+'개 항목','ok');
+    setSyncDot('ok');
+    showToast('☁️ Gist 업로드 완료!');
+  } catch (error) {
+    setSyncDot('err');
+    setGistStatus((upload?'업로드':'불러오기')+' 중단 · '+(error instanceof SyntaxError?'백업 파일 형식 오류':error.message),'err');
+  } finally {
+    forgeSyncBusy=false;
+    controls.forEach(c=>c.disabled=false);
+  }
+}
+function gistUpload(){return syncForge(true);}
+function gistDownload(){return syncForge(false);}
+
+function showSlotPicker(slots,connection={}){
+  const existing = document.getElementById('slot-picker-overlay');
+  if(existing) existing.remove();
+
+  const overlay = document.createElement('div');
+  overlay.id = 'slot-picker-overlay';
+  overlay.className = 'modal-overlay show';
+  overlay.style.zIndex = '2000';
+
+  const box = document.createElement('div');
+  box.className = 'modal';
+  box.style.maxWidth = '380px';
+  box.innerHTML = `
+    <div class="modal-title" style="font-size:18px;letter-spacing:3px;">버전 선택</div>
+    <div class="modal-hint" style="margin-bottom:4px;">백업에 포함된 항목만 교체합니다. 없는 항목은 기기에 유지됩니다.</div>
+    <div id="slot-list" style="display:flex;flex-direction:column;gap:7px;max-height:50vh;overflow-y:auto;"></div>
+    <button class="modal-btn modal-btn-cancel" id="slot-cancel">취소</button>
+  `;
+
+  const list = box.querySelector('#slot-list');
+  slots.forEach((slot, i) => {
+    const t = slot.savedAt
+      ? new Date(slot.savedAt).toLocaleString('ko-KR', {
+          timeZone:'Asia/Seoul',
+          month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit',
+        })
+      : '알 수 없음';
+    let keyCount=0;
+    try { keyCount=Object.keys(checkedForgeData(slot.data)).length; } catch {}
+
+    const btn = document.createElement('button');
+    btn.style.cssText = `
+      padding:11px 14px;background:var(--surface3);
+      border:1px solid var(--border);border-radius:9px;
+      color:var(--text);cursor:pointer;text-align:left;
+      font-family:'Noto Sans KR',sans-serif;font-size:12px;
+      transition:all 0.15s;
+      display:flex;justify-content:space-between;align-items:center;gap:8px;
+    `;
+    btn.innerHTML = `
+      <div>
+        <div style="font-weight:700;color:var(--accent);margin-bottom:3px;font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:1px;">
+          ${i === 0 ? '◉ LATEST' : '◯ SLOT ' + (i + 1)}
+        </div>
+        <div style="color:var(--muted);font-size:10px;font-family:'JetBrains Mono',monospace;">
+          ${t} · ${esc(String(slot.device || '?'))} · ${keyCount}개 항목
+        </div>
+      </div>
+      <span style="color:var(--muted);font-size:16px;">›</span>
+    `;
+    if (!keyCount) {
+      btn.disabled=true;
+      btn.style.opacity='.6';
+      btn.textContent='슬롯 '+(i+1)+' · 비어 있거나 손상되어 복원할 수 없습니다.';
+      list.appendChild(btn);
+      return;
+    }
+    btn.onmouseover = () => {btn.style.borderColor = 'var(--accent)';};
+    btn.onmouseout = () => {btn.style.borderColor = 'var(--border)';};
+    btn.onclick = () => {
+      if(!confirm('이 버전에 포함된 항목을 복원할까요? 그 외 설정은 유지됩니다.')) return;
+      let count;
+      try {
+        count=restoreAllForgeData(slot.data,connection);
+      } catch {
+        overlay.remove();
+        setSyncDot('err');
+        setGistStatus('복원 중단 · 저장 용량과 백업 내용을 확인하세요.','err');
+        return;
+      }
+      if (typeof loadAll==='function') {
+        loadAll();
+        renderSections();
+        updatePreview();
+      }
+      overlay.remove();
+      closeGistModal();
+      setSyncDot('ok');
+      showToast(`☁️ 복원 완료 (${count}개 항목)`);
+    };
+    list.appendChild(btn);
+  });
+
+  box.querySelector('#slot-cancel').onclick = () => overlay.remove();
+  overlay.onclick = (e) => {if(e.target === overlay) overlay.remove();};
+  overlay.appendChild(box);
+  document.body.appendChild(overlay);
+}
+// Load the touch layout only on compact devices. Desktop has no extra requests.
+const forgeTouch=matchMedia('(pointer: coarse) and (max-width: 1024px)');
+function loadForgeMobile() {
+  if (!forgeTouch.matches) return;
+  forgeTouch.removeEventListener('change',loadForgeMobile);
+  const style=document.createElement('link');
+  style.rel='stylesheet';
+  style.href='forge_mobile.css';
+  const script=document.createElement('script');
+  script.src='forge_mobile.js';
+  document.head.append(style,script);
+}
+if (forgeTouch.matches) loadForgeMobile();
+else forgeTouch.addEventListener('change',loadForgeMobile);

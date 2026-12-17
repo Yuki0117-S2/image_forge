@@ -464,7 +464,7 @@
   <a class="sibling-link" id="sibling-link" aria-label="다음 도구"></a>
   <div>
     <div class="header-logo">ARCHITECTURE</div>
-    <div class="header-sub">HERALDIC · CLOTH</div>
+    <div class="header-sub">STRUCTURE · LANDMARK</div>
   </div>
   <div class="header-right">
     <button class="btn btn-reset" onclick="resetAll()" title="설정 초기화">↺ <span class="btn-label">초기화</span></button>
@@ -497,7 +497,7 @@
 
   <div class="preview-col">
     <div class="prompt-section-label">
-      <span>Forged Sigil</span>
+      <span>Forged Architecture</span>
     </div>
     <div class="prompt-box" style="--prompt-accent:#BB6688">
       <div class="prompt-head">
@@ -924,12 +924,16 @@ const DEFAULT_STATE = {
   scale: [],  // 18번 신규
 };
 
-let state = {...DEFAULT_STATE};
-let customChips = {
+const EMPTY_CHIPS = {
   mode:[], buildingType:[], motifs:[], subMotifs:[], style:[], material:[], spireType:[],
   gemstone:[], moods:[], background:[], extras:[], element:[], rank:[],
   purpose:[], aura:[], themes:[], faction:[], scale:[],
 };
+function freshSettings(source) {
+  return Object.fromEntries(Object.entries(source).map(([k,v])=>[k,Array.isArray(v)?v.slice():v]));
+}
+let state=freshSettings(DEFAULT_STATE);
+let customChips=freshSettings(EMPTY_CHIPS);
 
 // SUB_MOTIFS 최대 4개 (기존 동작 유지)
 const SUB_MOTIF_MAX = 4;
@@ -1052,6 +1056,7 @@ function renderSections(){
     }
   });
 
+  window.forgeSections?.();
   attachChipListeners();
   attachColorListeners();
   attachInputListeners();
@@ -1309,7 +1314,12 @@ function attachChipListeners(){
           }
         }
         saveAll();
-        renderSections();
+        refreshForgeChoice(group,state[sec]);
+        if (group.closest('.section').querySelector('.input-hint')) {
+          updateBuildingTypeHint();
+          updateMotifHint();
+          updateSubHint();
+        }
         updatePreview();
       }
     });
@@ -1558,7 +1568,7 @@ function buildPrompts(){
 
   // 분위기 (필수)
   const moodList = state.moods || [];
-  const moodEn = moodList.length ? moodList.join(', ') : 'atmospheric';
+  const moodEn = moodList.length ? moodList.map(m=>parseCustomToken(m).en).join(', ') : 'atmospheric';
   const moodKr = moodList.length ? moodList.map(m => (MOODS.find(x => x.en === m) || parseCustomToken(m)).kr).join(', ') : '분위기 있는';
 
   // 양식 (옵션, multi)
@@ -1628,7 +1638,7 @@ function buildPrompts(){
   if(mode !== 'A'){
     extraList = extraList.filter(e => e !== 'flat silhouette icon');
   }
-  const extraEn = extraList.length ? `, ${extraList.join(', ')}` : '';
+  const extraEn = extraList.length ? `, ${extraList.map(e=>parseCustomToken(e).en).join(', ')}` : '';
   const extraKr = extraList.length ? `. ${extraList.map(e => (EXTRAS.find(x => x.en === e) || parseCustomToken(e)).kr).join(', ')}` : '';
 
   // 원소 (옵션, multi)
@@ -1657,7 +1667,7 @@ function buildPrompts(){
 
   // 테마 (옵션)
   const themeList = state.themes || [];
-  const themeEn = themeList.length ? `, evoking themes of ${joinWithAnd(themeList)}` : '';
+  const themeEn = themeList.length ? `, evoking themes of ${joinWithAnd(themeList.map(t=>parseCustomToken(t).en))}` : '';
   const themeKr = themeList.length ? `, ${themeList.map(t => (THEMES.find(x => x.en === t) || parseCustomToken(t)).kr).join('·')}의 테마를 환기시킴` : '';
 
   // 종족 (옵션, multi)
@@ -1769,32 +1779,25 @@ function showToast(msg){
 //  SAVE / LOAD
 // ═══════════════════════════════════════════════════════════════════
 function saveAll(){
-  try{
-    localStorage.setItem(STATE_KEY, JSON.stringify(state));
-    localStorage.setItem(CUSTOM_KEY, JSON.stringify(customChips));
-  }catch(e){}
+  return saveForgeSettings({[STATE_KEY]:JSON.stringify(state),[CUSTOM_KEY]:JSON.stringify(customChips)});
 }
 function loadAll(){
+  state=freshSettings(DEFAULT_STATE);
+  customChips=freshSettings(EMPTY_CHIPS);
   try{
-    const s = localStorage.getItem(STATE_KEY);
-    if(s){
-      const parsed = JSON.parse(s);
-      state = {...DEFAULT_STATE, ...parsed};
-    }
-    const c = localStorage.getItem(CUSTOM_KEY);
-    if(c){
-      const parsed = JSON.parse(c);
-      customChips = {...customChips, ...parsed};
-    }
-  }catch(e){}
+    const saved=localStorage.getItem(STATE_KEY);
+    const chips=localStorage.getItem(CUSTOM_KEY);
+    if(saved) Object.assign(state,checkForgeRecord(STATE_KEY,saved));
+    if(chips) Object.assign(customChips,checkForgeRecord(CUSTOM_KEY,chips));
+  }catch(e){ showToast('저장된 설정을 불러오지 못했습니다. 백업을 확인하세요.'); }
 }
 function resetAll(){
   if(!confirm('건축 설정을 모두 초기화할까? (커스텀 칩은 유지돼)')) return;
-  state = {...DEFAULT_STATE};
-  saveAll();
+  state=freshSettings(DEFAULT_STATE);
+  const saved=saveAll();
   renderSections();
   updatePreview();
-  showToast('↺ 초기화 완료');
+  if(saved) showToast('↺ 초기화 완료');
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1804,11 +1807,13 @@ const GIST_FILE_NAME = 'forge_data.json';
 const GIST_DESCRIPTION = 'FORGE — Tool Workshop Data';
 
 function openGistModal(){
-  document.getElementById('gist-token').value = localStorage.getItem(K.token) || '';
-  document.getElementById('gist-id').value = localStorage.getItem(K.gistId) || '';
+  const conn=forgeConnection();
+  document.getElementById('gist-token').value = conn.token;
+  document.getElementById('gist-id').value = conn.id;
   document.getElementById('gist-status').className = 'modal-status';
   document.getElementById('gist-status').textContent = '';
   document.getElementById('gist-modal').classList.add('show');
+  if (conn.unavailable) setGistStatus('기기 저장소를 사용할 수 없습니다.','err');
 }
 function closeGistModal(){
   document.getElementById('gist-modal').classList.remove('show');
@@ -1839,220 +1844,7 @@ function copyGistId(){
     setGistStatus(ok ? 'Gist ID 복사됨.' : '복사 실패.', ok ? 'ok' : 'err');
   });
 }
-function collectAllForgeData(){
-  const data = {};
-  for(let i = 0; i < localStorage.length; i++){
-    const key = localStorage.key(i);
-    if(key && key.startsWith(STORAGE_PREFIX) && key !== K.token){
-      data[key] = localStorage.getItem(key);
-    }
-  }
-  return data;
-}
-function restoreAllForgeData(data){
-  if(!data || typeof data !== 'object') return 0;
-  let count = 0;
-  Object.entries(data).forEach(([key, value]) => {
-    if(key.startsWith(STORAGE_PREFIX) && key !== K.token){
-      localStorage.setItem(key, value);
-      count++;
-    }
-  });
-  return count;
-}
-function detectDevice(){
-  const ua = navigator.userAgent;
-  if(/iPad|iPhone|iPod/.test(ua)) return 'iOS';
-  if(/Android/.test(ua)) return 'Android';
-  if(/Win/.test(ua)) return 'Windows';
-  if(/Mac/.test(ua)) return 'Mac';
-  if(/Linux/.test(ua)) return 'Linux';
-  return 'Web';
-}
-
-async function gistUpload(){
-  const token = document.getElementById('gist-token').value.trim();
-  const gistId = document.getElementById('gist-id').value.trim();
-  if(!token){setGistStatus('토큰을 입력해.', 'err');return;}
-  setGistStatus('업로드 중...', 'loading');
-
-  let slots = [];
-  if(gistId){
-    try{
-      const r = await fetch('https://api.github.com/gists/' + gistId, {
-        headers:{'Authorization':'token ' + token, 'Accept':'application/vnd.github.v3+json'},
-      });
-      if(r.ok){
-        const d = await r.json();
-        const fc = d.files && d.files[GIST_FILE_NAME] && d.files[GIST_FILE_NAME].content;
-        if(fc){
-          try{slots = (JSON.parse(fc).slots) || [];}catch(e){}
-        }
-      }
-    }catch(e){}
-  }
-
-  const currentData = collectAllForgeData();
-  const keyCount = Object.keys(currentData).length;
-
-  slots.unshift({
-    savedAt: new Date().toISOString(),
-    device: detectDevice(),
-    keyCount,
-    data: currentData,
-  });
-  if(slots.length > 5) slots = slots.slice(0, 5);
-
-  const body = {
-    description: GIST_DESCRIPTION,
-    public: false,
-    files: {[GIST_FILE_NAME]: {content: JSON.stringify({version:1, slots}, null, 2)}},
-  };
-
-  try{
-    let url = 'https://api.github.com/gists', method = 'POST';
-    if(gistId){url = 'https://api.github.com/gists/' + gistId; method = 'PATCH';}
-    const res = await fetch(url, {
-      method,
-      headers:{
-        'Authorization':'token ' + token,
-        'Content-Type':'application/json',
-        'Accept':'application/vnd.github.v3+json',
-      },
-      body: JSON.stringify(body),
-    });
-    if(!res.ok){
-      const err = await res.json().catch(() => ({}));
-      setGistStatus('오류: ' + (err.message || res.status), 'err');
-      setSyncDot('err');
-      return;
-    }
-    const data = await res.json();
-    localStorage.setItem(K.token, token);
-    localStorage.setItem(K.gistId, data.id);
-    document.getElementById('gist-id').value = data.id;
-    setGistStatus(`업로드 완료. ${keyCount}개 항목 저장됨.`, 'ok');
-    setSyncDot('ok');
-    showToast('☁️ Gist 업로드 완료!');
-  }catch(e){
-    setGistStatus('네트워크 오류: ' + e.message, 'err');
-    setSyncDot('err');
-  }
-}
-
-async function gistDownload(){
-  const token = document.getElementById('gist-token').value.trim();
-  const gistId = document.getElementById('gist-id').value.trim();
-  if(!token){setGistStatus('토큰을 입력해.', 'err');return;}
-  if(!gistId){setGistStatus('Gist ID를 입력해.', 'err');return;}
-  setGistStatus('슬롯 목록 가져오는 중...', 'loading');
-  try{
-    const res = await fetch('https://api.github.com/gists/' + gistId, {
-      headers:{'Authorization':'token ' + token, 'Accept':'application/vnd.github.v3+json'},
-    });
-    if(!res.ok){
-      const err = await res.json().catch(() => ({}));
-      setGistStatus('오류: ' + (err.message || res.status), 'err');
-      setSyncDot('err');
-      return;
-    }
-    const data = await res.json();
-    const fileContent = data.files && data.files[GIST_FILE_NAME] && data.files[GIST_FILE_NAME].content;
-    if(!fileContent){
-      setGistStatus(GIST_FILE_NAME + ' 파일을 못 찾았어.', 'err');
-      setSyncDot('err');return;
-    }
-    const parsed = JSON.parse(fileContent);
-    const slots = parsed.slots || [];
-    if(!slots.length){
-      setGistStatus('불러올 슬롯이 없어.', 'err');return;
-    }
-    localStorage.setItem(K.token, token);
-    localStorage.setItem(K.gistId, gistId);
-    setGistStatus('', '');
-    showSlotPicker(slots);
-  }catch(e){
-    setGistStatus('오류: ' + e.message, 'err');
-    setSyncDot('err');
-  }
-}
-
-function showSlotPicker(slots){
-  const existing = document.getElementById('slot-picker-overlay');
-  if(existing) existing.remove();
-
-  const overlay = document.createElement('div');
-  overlay.id = 'slot-picker-overlay';
-  overlay.className = 'modal-overlay show';
-  overlay.style.zIndex = '2000';
-
-  const box = document.createElement('div');
-  box.className = 'modal';
-  box.style.maxWidth = '380px';
-  box.innerHTML = `
-    <div class="modal-title" style="font-size:18px;letter-spacing:3px;">버전 선택</div>
-    <div class="modal-hint" style="margin-bottom:4px;">불러올 슬롯을 선택해. 현재 로컬 데이터는 덮어써져!</div>
-    <div id="slot-list" style="display:flex;flex-direction:column;gap:7px;max-height:50vh;overflow-y:auto;"></div>
-    <button class="modal-btn modal-btn-cancel" id="slot-cancel">취소</button>
-  `;
-
-  const list = box.querySelector('#slot-list');
-  slots.forEach((slot, i) => {
-    const t = slot.savedAt
-      ? new Date(slot.savedAt).toLocaleString('ko-KR', {
-          timeZone:'Asia/Seoul', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit',
-        })
-      : '알 수 없음';
-    const keyCount = slot.keyCount || (slot.data ? Object.keys(slot.data).length : 0);
-    const btn = document.createElement('button');
-    btn.style.cssText = `
-      padding:11px 14px;background:var(--surface3);
-      border:1px solid var(--border);border-radius:9px;
-      color:var(--text);cursor:pointer;text-align:left;
-      font-family:'Noto Sans KR',sans-serif;font-size:12px;
-      transition:all 0.15s;
-      display:flex;justify-content:space-between;align-items:center;gap:8px;
-    `;
-    btn.innerHTML = `
-      <div>
-        <div style="font-weight:700;color:var(--accent2);margin-bottom:3px;font-family:'JetBrains Mono',monospace;font-size:11px;letter-spacing:1px;">
-          ${i === 0 ? '◉ LATEST' : '◯ SLOT ' + (i + 1)}
-        </div>
-        <div style="color:var(--muted);font-size:10px;font-family:'JetBrains Mono',monospace;">
-          ${t} · ${esc(slot.device || '?')} · ${keyCount}개 항목
-        </div>
-      </div>
-      <span style="color:var(--muted);font-size:16px;">›</span>
-    `;
-    btn.onmouseover = () => {btn.style.borderColor = 'var(--accent2)';};
-    btn.onmouseout = () => {btn.style.borderColor = 'var(--border)';};
-    btn.onclick = () => {
-      if(!confirm('이 슬롯으로 현재 로컬을 덮어씌울게. 진행할까?')) return;
-      const keysToRemove = [];
-      for(let j = 0; j < localStorage.length; j++){
-        const key = localStorage.key(j);
-        if(key && key.startsWith(STORAGE_PREFIX) && key !== K.token && key !== K.gistId){
-          keysToRemove.push(key);
-        }
-      }
-      keysToRemove.forEach(k => localStorage.removeItem(k));
-      const count = restoreAllForgeData(slot.data || {});
-      overlay.remove();
-      closeGistModal();
-      setSyncDot('ok');
-      loadAll();
-      renderSections();
-      updatePreview();
-      showToast(`☁️ 복원 완료 (${count}개 항목)`);
-    };
-    list.appendChild(btn);
-  });
-
-  box.querySelector('#slot-cancel').onclick = () => overlay.remove();
-  overlay.onclick = (e) => {if(e.target === overlay) overlay.remove();};
-  overlay.appendChild(box);
-  document.body.appendChild(overlay);
-}
+// 백업 검증과 복원은 forge_tools.js에서 공통 처리합니다.
 
 // ═══════════════════════════════════════════════════════════════════
 //  초기화
@@ -2076,9 +1868,8 @@ function init(){
   renderSections();
   updatePreview();
 
-  const hasToken = !!localStorage.getItem(K.token);
-  const hasId = !!localStorage.getItem(K.gistId);
-  setSyncDot(hasToken && hasId ? 'ok' : null);
+  const conn=forgeConnection();
+  setSyncDot(conn.unavailable?'err':conn.token && conn.id?'ok':null);
 }
 init();
 </script>

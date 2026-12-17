@@ -1,0 +1,152 @@
+/* Touch UI for FORGE. These rules require the mobile initializer. */
+body.fm {
+  --lav:#bdbdf0; --rose:#ddaacc; --bronze:#ccaa88; --wine:#bb6688;
+  --muted:#b9adc9; --muted2:#a99bb8; --edge:#41374e; --ink:#f6effa;
+  --side-l:env(safe-area-inset-left,0px); --side-r:env(safe-area-inset-right,0px);
+  --top:calc(56px + env(safe-area-inset-top,0px));
+  --bottom:calc(68px + env(safe-area-inset-bottom,0px));
+  --peek:clamp(140px,38dvh,400px);
+  background:#16121d; color:var(--ink); height:auto;
+  font-family:system-ui,sans-serif; -webkit-text-size-adjust:100%;
+}
+.fm::before,.fm::after { display:none }
+.fm :is(button,a,.chip,.section-head,.mode-radio) { touch-action:manipulation; -webkit-tap-highlight-color:transparent }
+.fm :is(button,a,.section-head):focus-visible { outline:2px solid var(--rose); outline-offset:2px }
+.fm :is(button,a,.section-head):active { filter:brightness(1.2) }
+.fm .fm-icon { width:21px;height:21px;flex:none;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.65 }
+.fm .header {
+  height:var(--top);padding:env(safe-area-inset-top,0px) calc(8px + var(--side-r)) 0 calc(4px + var(--side-l));
+  gap:0;background:#211b2b;backdrop-filter:none;-webkit-backdrop-filter:none;border-bottom:1px solid var(--edge);
+}
+.fm .header-right { margin-left:auto;gap:0 }
+.fm .header :is(.btn,.back-link,.sibling-link) {
+  background:none;display:grid;place-items:center;width:44px;height:44px;flex:none;padding:0;
+  color:var(--ink);border:0;position:relative;transform:none
+}
+.fm .header .btn-reset {color:#e69dbf}
+.fm .header .sync-dot {position:absolute;top:7px;right:5px;box-shadow:0 0 0 2px #211b2b}
+.fm .header .sibling-link {order:1;color:var(--lav)}
+.fm .header .header-right {order:2}
+.fm-editor .header>div:not(.header-right) {min-width:0;display:flex;flex-direction:column-reverse;gap:2px;flex:1}
+.fm-editor .header-logo {font:750 16px/1.2 system-ui;letter-spacing:-.4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink);-webkit-text-fill-color:var(--ink)}
+.fm-editor .header-sub {display:block;font:750 10px/1 system-ui;letter-spacing:2px;color:var(--lav)}
+.fm-home .header-mark {margin:0 11px 0 14px}
+.fm-home .header-logo {font-size:21px;letter-spacing:4px}
+.fm-home .header-sub,.fm .ornament,.fm-home .hero-tag,.fm-home .hero-meta,.fm-home .card-footer,.fm-home .card-desc {display:none}
+.fm-home main {max-width:850px;padding:23px calc(15px + var(--side-r)) 24px calc(15px + var(--side-l))}
+.fm-home .hero {margin:0 0 22px;text-align:left}
+.fm-home .hero-title {font:800 28px/1.22 system-ui;letter-spacing:-1.4px;margin:0 0 9px}
+.fm-home .hero-title br {display:none}
+.fm-home .hero-title .accent {font-style:normal}
+.fm-home .hero-desc {font:400 13px/1.65 system-ui;color:var(--muted);word-break:keep-all;margin:0}
+.fm-home .section-label {letter-spacing:2px;margin-bottom:12px;color:var(--bronze);gap:8px}
+.fm-home .card-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:22px}
+.fm-home .card {
+  min-height:120px;justify-content:center;padding:14px;animation:none;opacity:1;transform:none;
+  background:linear-gradient(135deg,#292334,#211c2a);border:1px solid var(--edge);border-radius:16px;box-shadow:none;
+}
+.fm-home .card:active {border-color:var(--card-accent);transform:scale(.98)}
+.fm-home .card::before {opacity:.14;top:-110px;right:-85px}
+.fm-home .card::after {display:none}
+.fm-home .card-icon,.fm .fm-mark {
+  width:38px;height:38px;display:grid;place-items:center;flex:none;margin:0;background:#393244;color:var(--lav);
+  border-radius:11px;filter:none;transform:none
+}
+.fm-home .card-icon {background:color-mix(in srgb,var(--card-accent) 16%,#251f31);color:color-mix(in srgb,var(--card-accent) 54%,white)!important}
+.fm-home .card-icon .fm-icon,.fm .fm-mark .fm-icon {width:24px;height:24px;stroke-width:1.5}
+.fm-home .card-corner {top:13px;right:9px;border:0;background:transparent;padding:0;color:var(--muted)}
+.fm-home .card-body {display:flex;flex-direction:column-reverse;flex:none;gap:2px;padding:11px 0 0}
+.fm-home .card-title {font:700 17px/1.3 system-ui;letter-spacing:-.5px;margin:0;color:var(--ink)}
+.fm-home .card-cat {font:500 11px/1.4 system-ui;letter-spacing:.7px;margin:0;color:var(--muted)}
+.fm-home footer {padding:12px 0;font-size:10px}
+@media(max-width:599px) {
+  .fm-home .card:last-child:nth-child(odd) {grid-column:1/-1;min-height:72px;flex-direction:row;justify-content:flex-start;align-items:center;gap:12px}
+  .fm-home .card:last-child:nth-child(odd) .card-body {padding:0}
+}
+@media(min-width:600px){.fm-home .card-grid {grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* Selection groups */
+.fm-editor .app-body {display:block;max-width:760px;padding:16px calc(12px + var(--side-r)) calc(var(--bottom) + 18px) calc(12px + var(--side-l))}
+.fm-expanded .app-body {padding-bottom:calc(var(--bottom) + var(--peek) + 18px)}
+.fm-editor .hero {display:flex;align-items:center;gap:11px;margin:0 2px 16px}
+.fm-editor .hero h1 {font:720 18px/1.2 system-ui;letter-spacing:-.5px}
+.fm .fm-kicker {display:block;font:600 10px/1.5 system-ui;letter-spacing:1.5px;text-transform:uppercase;color:var(--bronze)}
+.fm #fm-all {margin-left:auto;padding:0 7px;min-height:44px;font:600 12px system-ui;color:var(--lav);border:0;background:none}
+.fm .section {border-radius:15px;border:1px solid var(--edge);background:#221d2b;margin:0 0 10px;padding:0 13px 14px;scroll-margin-top:calc(var(--top) + 8px)}
+.fm .section-head {display:flex;align-items:center;min-height:52px;gap:9px;margin:0;cursor:pointer}
+.fm .section-num {font:600 11px/1 monospace;color:var(--bronze);letter-spacing:0}
+.fm .section-title {font:700 15px/1.35 system-ui;letter-spacing:-.3px}
+.fm .fm-count {margin-left:auto;font:700 11px/1.3 system-ui;color:var(--lav);background:#8888cc24;border-radius:8px;min-width:22px;text-align:center;padding:3px 6px;white-space:nowrap}
+.fm .fm-count:empty {visibility:hidden}
+.fm .section-head .fm-icon {color:var(--muted);width:17px;transform:rotate(180deg)}
+.fm .section.fm-folded .section-head .fm-icon {transform:none}
+.fm .section.fm-folded {padding-bottom:0}
+.fm .fm-folded>:not(.section-head) {display:none!important}
+.fm .section.mode-disabled {opacity:.7}
+.fm .section-sub {margin:0 0 12px;color:var(--muted);font:400 12px/1.5 system-ui;word-break:keep-all}
+.fm .group-label {font-size:11px;letter-spacing:.8px;margin:12px 0 7px;color:var(--muted)}
+.fm .chip-group {gap:6px}
+.fm .chip {
+  justify-content:center;min-height:44px;min-width:44px;max-width:100%;padding:7px 12px;border-radius:12px;
+  border-color:#463c54;color:#e3dceb;background:#2b2535;font:500 13px/1.4 system-ui;overflow-wrap:anywhere
+}
+.fm .chip.active,.fm .mode-radio.active {background:#393450;border-color:#9999de;color:#faf9ff}
+.fm .chip-add {color:var(--lav)!important;border-color:#8888cc99!important}
+.fm .chip-custom-del {display:grid;place-items:center;width:32px;min-height:34px;margin:-4px -8px -4px 0;font-size:17px;opacity:1;color:var(--rose)}
+.fm .mode-radio-group {gap:7px}
+.fm .mode-radio {padding:10px;min-width:min(160px,100%);min-height:48px;gap:7px}
+.fm .mode-radio-title {font-size:13px}
+.fm .mode-radio-en {font-size:11px;overflow-wrap:anywhere}
+.fm .input-hint {font-size:11px;opacity:1;overflow-wrap:anywhere}
+.fm .text-input,.fm .modal-input,.fm .color-hex-input {font-size:16px;min-height:44px;min-width:0}
+.fm .text-input:focus,.fm .modal-input:focus {border-color:var(--rose)}
+.fm .color-row {gap:7px;flex-wrap:wrap;padding:8px}
+.fm .color-label {width:32px;font-size:11px;letter-spacing:0}
+.fm .color-pick,.fm .color-remove {width:40px;height:40px}
+.fm .color-info {order:5;flex-basis:100%;display:flex;gap:7px;align-items:center}
+.fm .color-hex-input {flex:1;width:90px}
+.fm .color-remove {font-size:20px;color:var(--rose)}
+.fm .quick-color {width:36px;height:36px;border-radius:10px}
+.fm .color-add-btn {min-height:44px;font-size:13px}
+
+/* Prompt drawer, clipboard and dialogs */
+.fm .fm-dock,.fm #fm-preview {
+  position:fixed;inset:auto 0 0;z-index:80;width:100%;margin:auto;max-width:760px;border-top:1px solid #4b4058;
+  background:#211b2a;padding:9px calc(10px + var(--side-r)) calc(9px + env(safe-area-inset-bottom,0px)) calc(10px + var(--side-l))
+}
+.fm .fm-dock {height:var(--bottom);display:grid;grid-template-columns:1fr .94fr 1fr;gap:7px}
+.fm .fm-dock button {min-height:44px;display:flex;justify-content:center;align-items:center;gap:5px;border:0;border-radius:12px;background:var(--lav);color:#191422;font:750 13px/1.2 system-ui;white-space:nowrap}
+.fm .fm-dock [data-lang="kr"] {background:var(--rose)}
+.fm .fm-dock #fm-toggle {background:#352d43;color:var(--ink)}
+.fm .fm-dock .fm-icon {width:17px;height:17px}
+.fm #fm-preview {
+  bottom:var(--bottom);height:var(--peek);max-height:none;top:auto;overflow:auto;overscroll-behavior:contain;
+  border-radius:18px 18px 0 0;box-shadow:0 -12px 26px #100d1460;
+  padding:12px calc(12px + var(--side-r)) 0 calc(12px + var(--side-l))
+}
+.fm #fm-preview[hidden] {display:none}
+.fm .prompt-section-label {color:var(--bronze);margin-bottom:10px}
+.fm .prompt-copy-btn {display:none}
+.fm .prompt-head {padding:9px 12px}
+.fm .prompt-lang {letter-spacing:1px;color:var(--muted)}
+.fm .prompt-text {max-height:none;overflow:visible;padding:12px;font:400 14px/1.65 system-ui;overflow-wrap:anywhere}
+.fm .modal-overlay {padding:calc(8px + env(safe-area-inset-top,0px)) calc(10px + var(--side-r)) calc(8px + env(safe-area-inset-bottom,0px)) calc(10px + var(--side-l));overflow:auto;overscroll-behavior:contain}
+.fm .modal {max-height:100%;overflow-y:auto;overscroll-behavior:contain;padding:17px;gap:12px}
+.fm .modal>* {flex-shrink:0;min-width:0}
+.fm .modal :is(button,.modal-copy-btn) {min-height:44px}
+.fm .modal-copy-btn {min-width:42px}
+.fm .modal .modal-hint {font-size:12px}
+.fm #slot-list {max-height:none!important}
+.fm .toast {z-index:2500;bottom:calc(var(--bottom) + 10px);left:12px;right:12px;pointer-events:none;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:355px){
+  .fm .fm-dock {gap:4px;padding-inline:6px}
+  .fm .fm-dock button {font-size:12px;gap:3px}
+  .fm .fm-dock .fm-icon {width:15px;height:15px}
+  .fm .section {padding-inline:10px}
+}
+@media(orientation:landscape) and (max-height:540px){
+  body.fm {--top:calc(44px + env(safe-area-inset-top,0px));--bottom:calc(55px + env(safe-area-inset-bottom,0px));--peek:32dvh}
+  .fm .fm-dock {padding-top:5px;padding-bottom:calc(5px + env(safe-area-inset-bottom,0px))}
+  .fm-editor .app-body {padding-top:8px}
+  .fm .modal {padding:14px}
+}
